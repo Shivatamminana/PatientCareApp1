@@ -1,0 +1,30 @@
+                final emailResult = await EmailAlertService.sendDoctorAlert(
+                  patientProfile: patientProfile,
+                  vitals: vital,
+                  riskAssessment: agentAssessment,
+                  abnormalVitals: [],
+                );
+
+                // Show success/failure notification
+                if (mounted) {
+                  if (emailResult.success) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('✅ AI Agent alert sent to ${patientProfile.doctorEmail}'),
+                        backgroundColor: Colors.green,
+                        duration: Duration(seconds: 4),
+                      ),
+                    );
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Email failed: ${emailResult.errorMessage}'),
+                        backgroundColor: Colors.red,
+                        duration: Duration(seconds: 4),
+                      ),
+                    );
+                  }
+                }
+              }
+            }
+          }

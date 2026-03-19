@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Snake — Single File Game</title>
+  <style>
+    :root{
+      --bg:#111827; /* dark slate */
+      --panel:#0f1724;
+      --accent:#10b981; /* green */
+      --muted:#94a3b8;
+      --danger:#ef4444;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:linear-gradient(180deg,var(--bg),#06070a);color:#e6eef8}
+    .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:32px;box-sizing:border-box}
+    .card{
+      width:720px;
+      max-width:96vw;
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:12px;
+      box-shadow: 0 8px 30px rgba(2,6,23,0.6);
+      padding:20px;
+      display:grid;
+      grid-template-columns: 1fr 220px;
+      gap:18px;
+      align-items:start;
+    }
+    canvas{display:block;background:#081028;border-radius:8px;width:100%;height:auto;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .panel{padding:8px 12px;border-radius:8px;background:linear-gradient(180deg,#071025,#05101f);color:var(--muted);height:100%}
+    h1{margin:0 0 8px 0;font-size:18px;color:#dbeafe}
+    p.small{margin:6px 0 12px 0;font-size:13px;color:var(--muted)}
+    .score-row{display:flex;gap:12px;align-items:center;margin-bottom:6px}
+    .chip{background:rgba(255,255,255,0.02);padding:8px 10px;border-radius:8px;font-weight:600;color:#dffaf0}
+    .controls{display:grid;gap:8px}
+    button{cursor:pointer;border:0;padding:10px 12px;border-radius:8px;background:#0b1220;color:#e6eef8;font-weight:700}
+    .muted{color:var(--muted);font-size:13px}
+    .small-muted{font-size:12px;color:var(--muted);margin-top:8px}
+    footer{grid-column:1 / -1;margin-top:8px;color:var(--muted);font-size:12px}
+    @media(max-width:600px){ .card{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div>
+        <h1>Snake — Classic Game</h1>
+        <p class="small">Eat the food to grow. Avoid running into the walls or yourself. Use arrow keys or WASD. Press <strong>Space</strong> to pause / resume.</p>
+
+        <!-- canvas -->
+        <canvas id="game" width="540" height="540"></canvas>
+
+        <footer>Tip: modify <code>CELL_SIZE</code> or <code>BASE_SPEED</code> in the JS to change difficulty.</footer>
+      </div>
+
+      <div class="panel">
+        <div class="score-row">
+          <div class="chip">Score: <span id="score">0</span></div>
+          <div class="chip">High: <span id="high">0</span></div>
+        </div>
+
+        <div class="muted">Status: <span id="status">Ready</span></div>
+
+        <div style="height:12px"></div>
+
+        <div class="controls">
+          <button id="startBtn">Start / Restart</button>
+          <button id="pauseBtn">Pause</button>
+          <button id="upBtn">Up ▲</button>
+          <div style="display:flex;gap:8px">
+            <button id="leftBtn">◀ Left</button>
+            <button id="rightBtn">Right ▶</button>
+          </div>
+          <button id="downBtn">Down ▼</button>
+        </div>
+
+        <div class="small-muted">
+          Controls: Arrow keys / WASD. <br/>
+          Speed increases slightly each time you eat.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  /*
+    Simple Snake game (single-file).
+    - Grid-based
+    - Arrow / WASD controls
+    - localStorage for high score
+  */
+
+  // --- Configuration ---
+  const CANVAS_SIZE = 540;      // pixels (canvas is square)
+  const CELL_SIZE = 18;         // pixel size of one cell
+  const COLS = Math.floor(CANVAS_SIZE / CELL_SIZE);
+  const ROWS = Math.floor(CANVAS_SIZE / CELL_SIZE);
+  const BASE_SPEED = 8;         // frames per second
+  const SPEED_INCREMENT = 0.5;  // increase per food
+  // ----------------------
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  // UI elements
+  const scoreEl = document.getElementById('score');
+  const highEl  = document.getElementById('high');
+  const statusEl = document.getElementById('status');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const upBtn = document.getElementById('upBtn');
+  const downBtn = document.getElementById('downBtn');
+  const leftBtn = document.getElementById('leftBtn');
+  const rightBtn = document.getElementById('rightBtn');
+
+  // Game state
+  let snake = []; // array of {x,y}
+  let dir = {x:1,y:0}; // movement direction
+  let nextDir = {x:1,y:0}; // queued direction to prevent reverse
+  let food = null; // {x,y}
+  let score = 0;
+  let highScore = Number(localStorage.getItem('snake_high') || 0);
+  let speed = BASE_SPEED;
+  let running = false;
+  let paused = false;
+  let lastFrameTime = 0;
+  let accumulator = 0;
+  let cellColor = '#10b981'; // snake color
+  highEl.textContent = highScore;
+
+  // Utility
+  function randInt(min,max){ return Math.floor(Math.random()*(max-min+1))+min; }
+  function placeFood(){
+    // find free cell
+    let tries = 0;
+    while(true){
+      const x = randInt(0,COLS-1);
+      const y = randInt(0,ROWS-1);
+      if(!snake.some(s => s.x===x && s.y===y)){
+        food = {x,y};
+        return;
+      }
+      if(++tries > 10000) { food = null; return; } // fail-safe
+    }
+  }
+
+  function reset(){
+    snake = [];
+    const startX = Math.floor(COLS/2);
+    const startY = Math.floor(ROWS/2);
+    // initial snake length 4
+    for(let i=0;i<4;i++) snake.push({x:startX-i,y:startY});
+    dir = {x:1,y:0};
+    nextDir = {x:1,y:0};
+    score = 0;
+    speed = BASE_SPEED;
+    running = true;
+    paused = false;
+    placeFood();
+    scoreEl.textContent = score;
+    statusEl.textContent = 'Playing';
+  }
+
+  function gameOver(){
+    running = false;
+    statusEl.textContent = 'Game Over';
+    if(score > highScore){
+      highScore = score;
+      localStorage.setItem('snake_high', highScore);
+      highEl.textContent = highScore;
+      statusEl.textContent = 'New High Score! Game Over';
+    }
+  }
+
+  function step(){
+    // apply direction
+    dir = nextDir;
+    const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+    // check wall collisions
+    if(head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS){
+      gameOver();
+      return;
+    }
+
+    // check self collision
+    if(snake.some(seg => seg.x===head.x && seg.y===head.y)){
+      gameOver();
+      return;
+    }
+
+    // add head
+    snake.unshift(head);
+
+    // eat food?
+    if(food && head.x === food.x && head.y === food.y){
+      score += 10;
+      scoreEl.textContent = score;
+      placeFood();
+      speed += SPEED_INCREMENT;
+    } else {
+      // remove tail
+      snake.pop();
+    }
+  }
+
+  function draw(){
+    // clear
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // background grid (subtle)
+    ctx.fillStyle = '#061226';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // draw food
+    if(food){
+      ctx.fillStyle = '#ef4444';
+      roundRect(ctx, food.x*CELL_SIZE+2, food.y*CELL_SIZE+2, CELL_SIZE-4, CELL_SIZE-4, 4, true, false);
+    }
+
+    // draw snake
+    for(let i=0;i<snake.length;i++){
+      const s = snake[i];
+      // head different shade
+      if(i===0) ctx.fillStyle = '#d1fae5';
+      else ctx.fillStyle = cellColor;
+      roundRect(ctx, s.x*CELL_SIZE+1, s.y*CELL_SIZE+1, CELL_SIZE-2, CELL_SIZE-2, 4, true, false);
+    }
+  }
+
+  // helper to draw rounded rectangles
+  function roundRect(ctx,x,y,w,h,r,fill,stroke){
+    if (typeof r === 'undefined') r = 5;
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+    if(fill) ctx.fill();
+    if(stroke) ctx.stroke();
+  }
+
+  // main loop using fixed timestep so speed maps to steps per second
+  function loop(ts){
+    if(!running){
+      // draw static frame so user sees board on reset or game over
+      draw();
+      requestAnimationFrame(loop);
+      return;
+    }
+    if(paused){
+      statusEl.textContent = 'Paused';
+      draw();
+      requestAnimationFrame(loop);
+      return;
+    }
+    statusEl.textContent = 'Playing';
+    if(!lastFrameTime) lastFrameTime = ts;
+    const delta = (ts - lastFrameTime) / 1000;
+    lastFrameTime = ts;
+    accumulator += delta;
+
+    const secondsPerStep = 1 / speed;
+    // Run as many steps as needed to catch up (usually 0 or 1)
+    while(accumulator >= secondsPerStep){
+      step();
+      accumulator -= secondsPerStep;
+    }
+
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  // Input handling
+  function setDirection(dx,dy){
+    // prevent reversing into yourself
+    if(dx === -dir.x && dy === -dir.y) return;
+    nextDir = {x:dx,y:dy};
+  }
+
+  window.addEventListener('keydown', (e)=>{
+    if(!running && e.key === ' '){ reset(); return; }
+    switch(e.key){
+      case 'ArrowUp': case 'w': case 'W': setDirection(0,-1); break;
+      case 'ArrowDown': case 's': case 'S': setDirection(0,1); break;
+      case 'ArrowLeft': case 'a': case 'A': setDirection(-1,0); break;
+      case 'ArrowRight': case 'd': case 'D': setDirection(1,0); break;
+      case ' ': // space: pause/resume
+        paused = !paused;
+        if(paused) statusEl.textContent = 'Paused';
+        else statusEl.textContent = running ? 'Playing' : 'Ready';
+        break;
+    }
+  });
+
+  // UI buttons (for touch / mouse)
+  upBtn.addEventListener('click', ()=> setDirection(0,-1));
+  downBtn.addEventListener('click', ()=> setDirection(0,1));
+  leftBtn.addEventListener('click', ()=> setDirection(-1,0));
+  rightBtn.addEventListener('click', ()=> setDirection(1,0));
+  startBtn.addEventListener('click', ()=> { reset(); lastFrameTime = 0; requestAnimationFrame(loop); });
+  pauseBtn.addEventListener('click', ()=> { paused = !paused; });
+
+  // initialize canvas backing size for crisp rendering
+  function setupCanvas(){
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = CANVAS_SIZE * ratio;
+    canvas.height = CANVAS_SIZE * ratio;
+    canvas.style.width = CANVAS_SIZE + 'px';
+    canvas.style.height = CANVAS_SIZE + 'px';
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+  }
+  setupCanvas();
+
+  // draw initial board and wait for start
+  draw();
+
+  // Start loop but not running until user starts
+  requestAnimationFrame(loop);
+
+  // If user resizes, re-setup canvas (optional)
+  window.addEventListener('resize', () => { setupCanvas(); draw(); });
+
+  </script>
+</body>
+</html>
